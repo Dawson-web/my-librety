@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from './theme';
 import { SourceManagerDrawer } from './source-manager';
@@ -11,27 +11,24 @@ import { Icon, type IconName } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 
-/** 顶部导航：Logo、搜索框（首页外）、历史、设置 */
-export function Header({ showSearch = false }: { showSearch?: boolean }) {
+/**
+ * 全站导航：顶栏（Logo、主导航、搜索、工具按钮）+ 手机底部导航。
+ * activeQuery 为当前页面正在展示的搜索词，用于首页回填搜索框。
+ */
+export function Header({ activeQuery = '' }: { activeQuery?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  /** 移动端（<sm）折叠菜单：窄屏放不下 5 个导航项 + 3 个图标按钮 */
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  // 与首页搜索框共用同一套「最近搜索」下拉逻辑
+  const [query, setQuery] = useState(activeQuery);
+  useEffect(() => setQuery(activeQuery), [activeQuery]);
   const searchHistory = useSearchHistory(query);
-
-  const closeMenu = () => setMenuOpen(false);
 
   const submitSearch = (text: string) => {
     const q = text.trim().slice(0, 100);
     if (!q) return;
     searchHistory.close();
-    closeMenu();
     router.push(`/?s=${encodeURIComponent(q)}`, { scroll: false });
-    // 顶栏搜索一并写入最近搜索（此前只有首页会记录）
     searchHistory.record(q);
   };
 
@@ -40,35 +37,52 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
     submitSearch(text);
   };
 
+  const isHome = pathname === '/';
+
   return (
     <>
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center gap-2 sm:gap-3">
-          <Link href="/" aria-label="LibreTV 首页" className="flex items-center shrink-0">
+      <header className="sticky top-0 z-40 border-b border-line bg-page/90 backdrop-blur-md">
+        <div className="page-container flex h-14 items-center gap-3 sm:h-16 sm:gap-5">
+          <Link href="/" aria-label="LibreTV 首页" className="flex shrink-0 items-center gap-2.5">
+            {/* 深色界面直接用图形本身；浅色下亮色图形对比度不足，保留深色底 */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-512.png" alt="LibreTV" className="w-7 h-7 rounded-lg" />
+            <img src="/icons/icon-96.png" alt="" className="h-8 w-8 dark:hidden sm:h-9 sm:w-9" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icons/logo-mark.png" alt="" className="hidden h-8 w-8 dark:block sm:h-9 sm:w-9" />
+            <span className="hidden text-lg font-bold tracking-tight text-content lg:inline">LibreTV</span>
           </Link>
 
-          {showSearch && (
-            <form
-              className="flex-1 max-w-xl hidden sm:block"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitSearch(query);
-              }}
-            >
-              <div ref={searchHistory.containerRef} className="relative">
+          <nav aria-label="主导航" className="hidden items-center gap-1 sm:flex">
+            <HeaderLink href="/" active={isHome}>首页</HeaderLink>
+            <HeaderLink href="/live" active={pathname === '/live'}>直播</HeaderLink>
+            <HeaderLink href="/about" active={pathname === '/about'} className="hidden md:block">关于</HeaderLink>
+          </nav>
+
+          <form
+            role="search"
+            className="min-w-0 flex-1 sm:mx-auto sm:max-w-xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitSearch(query);
+            }}
+          >
+            <div ref={searchHistory.containerRef} className="relative">
+              <div
+                className={cn(
+                  'flex h-10 items-center border pl-3.5 pr-1 transition-colors sm:h-11',
+                  // 下拉展开时改为「上圆下直」，与下方浮层拼成同一个面板
+                  searchHistory.visible
+                    ? 'rounded-b-none rounded-t-[20px] border-accent border-b-line bg-surface-raised'
+                    : 'rounded-full border-transparent bg-chip focus-within:border-accent focus-within:bg-surface-raised'
+                )}
+              >
                 <input
-                  className={cn(
-                    'input w-full h-9',
-                    // 展开时：上圆角与外框沿用聚焦样式，底边改为内部分隔线，与下拉拼成同一面板
-                    searchHistory.visible &&
-                      'rounded-b-none border-accent border-b-line bg-surface-raised focus-visible:ring-0'
-                  )}
+                  className="h-full min-w-0 flex-1 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none"
                   aria-label="搜索影片"
-                  placeholder="搜索影片..."
+                  placeholder="搜索影片"
                   value={query}
                   maxLength={100}
+                  enterKeyHint="search"
                   onChange={(e) => {
                     setQuery(e.target.value);
                     searchHistory.resetActive();
@@ -85,105 +99,73 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
                       : undefined
                   }
                 />
-                {searchHistory.visible && (
-                  <SearchHistoryDropdown
-                    id="header-search-history"
-                    matches={searchHistory.matches}
-                    activeIndex={searchHistory.activeIndex}
-                    onPick={pickHistory}
-                    onRemove={searchHistory.remove}
-                    onClearAll={searchHistory.clearAll}
-                  />
+                {query && (
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-full p-2 text-faint transition-colors hover:text-content"
+                    aria-label="清空"
+                    onClick={(e) => {
+                      setQuery('');
+                      searchHistory.resetActive();
+                      e.currentTarget.closest('form')?.querySelector('input')?.focus();
+                    }}
+                  >
+                    <Icon name="close" className="h-4 w-4" />
+                  </button>
                 )}
+                <button
+                  type="submit"
+                  aria-label="搜索"
+                  className="flex h-8 shrink-0 items-center justify-center rounded-full bg-accent px-3 text-on-accent transition-colors hover:bg-accent-hover sm:h-9 sm:px-5"
+                >
+                  <Icon name="search" className="h-4 w-4" />
+                </button>
               </div>
-            </form>
-          )}
+              {searchHistory.visible && (
+                <SearchHistoryDropdown
+                  id="header-search-history"
+                  matches={searchHistory.matches}
+                  activeIndex={searchHistory.activeIndex}
+                  onPick={pickHistory}
+                  onRemove={searchHistory.remove}
+                  onClearAll={searchHistory.clearAll}
+                />
+              )}
+            </div>
+          </form>
 
-          {/* 窄屏占位：把导航推到右侧（桌面搜索框已用 flex-1 占位，这里只为 <sm 留白） */}
-          <div className="flex-1 sm:hidden" />
-
-          {/* 桌面 / 平板：完整导航 */}
-          <nav className="hidden sm:flex items-center gap-1 ml-auto">
-            <HeaderLink href="/live" active={pathname === '/live'}>
-              直播
-            </HeaderLink>
-            <HeaderLink href="/about" active={pathname === '/about'}>
-              关于
-            </HeaderLink>
+          <div className="flex shrink-0 items-center gap-0.5">
             <ThemeToggle />
-            <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
-              <Icon name="clock" />
-            </IconButton>
-            <IconButton label="下载管理" onClick={requestShowDownloadManager}>
-              <Icon name="download" />
-            </IconButton>
-            <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
-              <Icon name="gear" />
-            </IconButton>
-          </nav>
-
-          {/* 手机：设置直接露出（最常用），其余收进汉堡菜单 */}
-          <div className="sm:hidden flex items-center gap-1 shrink-0">
-            {/* 与菜单项一致：打开抽屉前先收起菜单，否则关掉设置后汉堡菜单还摊在那儿 */}
-            <IconButton
-              label="设置"
-              onClick={() => {
-                closeMenu();
-                setSettingsOpen(true);
-              }}
-            >
-              <Icon name="gear" />
-            </IconButton>
-            <IconButton
-              label={menuOpen ? '关闭菜单' : '打开菜单'}
-              expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              <Icon name={menuOpen ? 'close' : 'menu'} />
-            </IconButton>
+            <div className="hidden items-center gap-0.5 sm:flex">
+              <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
+                <Icon name="clock" />
+              </IconButton>
+              <IconButton label="下载管理" onClick={requestShowDownloadManager}>
+                <Icon name="download" />
+              </IconButton>
+              <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
+                <Icon name="gear" />
+              </IconButton>
+            </div>
           </div>
         </div>
-
-        {/* 手机折叠菜单：链接 + 次要操作；点任一项后自动收起 */}
-        {menuOpen && (
-          <nav
-            aria-label="主菜单"
-            className="sm:hidden border-t border-line bg-surface/95 backdrop-blur px-3 py-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] animate-fade-in"
-          >
-            {/* 直播页顶栏有搜索框（<sm 隐藏）：这里补一个入口，进了直播页再搜频道 */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <MenuRow href="/live" active={pathname === '/live'} icon="bolt" onNavigate={closeMenu}>
-                直播
-              </MenuRow>
-              <MenuRow href="/about" active={pathname === '/about'} icon="alert" onNavigate={closeMenu}>
-                关于
-              </MenuRow>
-              <MenuAction
-                icon="clock"
-                onClick={() => {
-                  closeMenu();
-                  setHistoryOpen(true);
-                }}
-              >
-                观看历史
-              </MenuAction>
-              <MenuAction
-                icon="download"
-                onClick={() => {
-                  closeMenu();
-                  requestShowDownloadManager();
-                }}
-              >
-                下载管理
-              </MenuAction>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between rounded-lg bg-chip px-3 py-2">
-              <span className="text-xs text-muted">外观主题</span>
-              <ThemeToggle />
-            </div>
-          </nav>
-        )}
       </header>
+
+      {/* 手机底部导航：常用入口都在拇指可及范围内，不再藏进折叠菜单。
+          必须放在 header 之外：backdrop-filter 会让 fixed 子元素改为相对 header 定位 */}
+      <nav
+        data-tab-bar
+        aria-label="底部导航"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] sm:hidden"
+      >
+        <div className="grid h-14 grid-cols-5">
+          <TabLink href="/" icon="home" active={isHome}>首页</TabLink>
+          <TabLink href="/live" icon="tv" active={pathname === '/live'}>直播</TabLink>
+          <TabButton icon="clock" onClick={() => setHistoryOpen(true)}>历史</TabButton>
+          <TabButton icon="download" onClick={requestShowDownloadManager}>下载</TabButton>
+          <TabButton icon="gear" onClick={() => setSettingsOpen(true)}>设置</TabButton>
+        </div>
+      </nav>
 
       <SourceManagerDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
@@ -191,13 +173,25 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
   );
 }
 
-function HeaderLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+function HeaderLink({
+  href,
+  active,
+  className,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <Link
       href={href}
+      aria-current={active ? 'page' : undefined}
       className={cn(
-        'px-2.5 py-1.5 rounded-md text-sm transition-colors',
-        active ? 'text-content bg-hover' : 'text-muted hover:text-content'
+        'rounded-full px-3.5 py-2 text-sm transition-colors',
+        active ? 'bg-chip font-semibold text-content' : 'text-muted hover:text-content',
+        className
       )}
     >
       {children}
@@ -205,24 +199,13 @@ function HeaderLink({ href, active, children }: { href: string; active: boolean;
   );
 }
 
-function IconButton({
-  label,
-  onClick,
-  expanded,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  /** 展开态按钮（汉堡菜单）需要 aria-expanded 告知辅助技术 */
-  expanded?: boolean;
-  children: React.ReactNode;
-}) {
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
-      className="p-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
+      type="button"
+      className="rounded-full p-2.5 text-muted transition-colors hover:bg-chip hover:text-content"
       title={label}
       aria-label={label}
-      aria-expanded={expanded}
       onClick={onClick}
     >
       {children}
@@ -230,52 +213,25 @@ function IconButton({
   );
 }
 
-/** 手机折叠菜单里的导航项（整行可点，40px 高） */
-function MenuRow({
-  href,
-  active,
-  icon,
-  onNavigate,
-  children,
-}: {
-  href: string;
-  active: boolean;
-  icon: IconName;
-  onNavigate: () => void;
-  children: React.ReactNode;
-}) {
+const TAB_CLASS = 'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors';
+
+function TabLink({ href, icon, active, children }: { href: string; icon: IconName; active: boolean; children: React.ReactNode }) {
   return (
     <Link
       href={href}
-      onClick={onNavigate}
-      className={cn(
-        'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm transition-colors',
-        active ? 'bg-hover text-content' : 'text-muted hover:bg-hover hover:text-content'
-      )}
+      aria-current={active ? 'page' : undefined}
+      className={cn(TAB_CLASS, active ? 'font-semibold text-accent' : 'text-faint')}
     >
-      <Icon name={icon} className="w-4 h-4 shrink-0" />
+      <Icon name={icon} className="h-[22px] w-[22px]" />
       {children}
     </Link>
   );
 }
 
-/** 手机折叠菜单里的动作项（打开抽屉，不是跳转） */
-function MenuAction({
-  icon,
-  onClick,
-  children,
-}: {
-  icon: IconName;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+function TabButton({ icon, onClick, children }: { icon: IconName; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-muted hover:bg-hover hover:text-content transition-colors text-left"
-    >
-      <Icon name={icon} className="w-4 h-4 shrink-0" />
+    <button type="button" onClick={onClick} className={cn(TAB_CLASS, 'text-faint active:text-content')}>
+      <Icon name={icon} className="h-[22px] w-[22px]" />
       {children}
     </button>
   );

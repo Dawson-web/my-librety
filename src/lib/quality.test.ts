@@ -8,7 +8,11 @@ import {
   isQualityEntryFresh,
   isRetryableTimeout,
   mergeQualityEntries,
+  qualityHeight,
+  qualityKey,
   qualityLabel,
+  qualityTier,
+  rankGroupsByQuality,
   summarizeQuality,
 } from './quality';
 import { parseBestHeight, parseMediaPlaylist } from './quality-probe';
@@ -361,5 +365,35 @@ describe('isRetryableTimeout', () => {
     expect(isRetryableTimeout('画质探测超时')).toBe(true);
     expect(isRetryableTimeout('HTTP 403')).toBe(false);
     expect(isRetryableTimeout(undefined)).toBe(false);
+  });
+});
+
+describe('qualityHeight', () => {
+  it('竖屏短剧取短边，不会被标成 4K', () => {
+    expect(qualityLabel(qualityHeight(1080, 1920))).toBe('1080P');
+  });
+  it('宽银幕影片按 16:9 折算，不会被标成 720P', () => {
+    expect(qualityLabel(qualityHeight(1920, 804))).toBe('1080P');
+    expect(qualityHeight(1440, 1080)).toBe(1080);
+  });
+});
+
+describe('rankGroupsByQuality', () => {
+  const group = (name: string, ...ids: string[]) => ({ name, items: ids.map((vodId) => ({ sourceKey: 's', vodId })) });
+  const map = Object.fromEntries(
+    Object.entries({ a: 480, b: 1080, c: 1040, d: 2160 }).map(([id, height]) => [
+      qualityKey('s', id),
+      { height, from: 'probe' as const, timestamp: 0 },
+    ])
+  );
+  const names = (groups: { name: string }[]) => groups.map((g) => g.name);
+
+  it('完全命中的片名在前，其余按最高画质排序，未知最后', () => {
+    const groups = [group('外传', 'x'), group('外传二', 'a', 'b'), group('外传三', 'd'), group('正片', 'a')];
+    expect(names(rankGroupsByQuality(groups, '正片', map))).toEqual(['正片', '外传三', '外传二', '外传']);
+  });
+  it('同一档位保持原顺序', () => {
+    expect(qualityTier(1040)).toBe(1080);
+    expect(names(rankGroupsByQuality([group('甲', 'c'), group('乙', 'b')], '无', map))).toEqual(['甲', '乙']);
   });
 });

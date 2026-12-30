@@ -12,7 +12,7 @@ const HISTORY_LIMIT = 10;
 
 /**
  * 「最近搜索」下拉的交互逻辑：聚焦展开、输入时按关键字过滤（浏览器地址栏式交互）。
- * 首页搜索框与顶栏搜索框共用本 hook 与下方 SearchHistoryDropdown，避免两处实现分叉。
+ * 搜索框使用本 hook 与下方 SearchHistoryDropdown。
  */
 export function useSearchHistory(input: string) {
   const { toast } = useToast();
@@ -123,7 +123,7 @@ export function useSearchHistory(input: string) {
  * 最近搜索浮层：紧贴输入框下方，与输入框「拼成同一个面板」。
  * - 不留间隙、不画上边框、上角为直角：上圆角与上边框由输入框容器补齐，
  *   因此接缝处既不会出现缝隙，也不会出现双线；
- * - 外框取 accent 色，与输入框的聚焦边框同色，避免拼接处「上半蓝、下半灰」断色；
+ * - 外框取 accent 色，与输入框的聚焦边框同色，避免拼接处上下断色；
  * - 左右内边距与输入框文字（pl-4）对齐，使下拉文字与输入内容在同一条竖线上；
  * - 作为浮层不占文档流，出现/消失不会引起下方内容跳动。
  */

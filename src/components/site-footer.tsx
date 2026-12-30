@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/components/auth';
 
@@ -103,6 +104,10 @@ export function SiteFooter() {
         </a>
         {' · '}
         AGPL-3.0 License
+        {' · '}
+        <Link href="/about" className="hover:text-accent">
+          关于
+        </Link>
       </p>
     </footer>
   );

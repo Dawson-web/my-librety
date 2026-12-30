@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "LibreTV",
+    "slug": "libretv-mobile",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0e0f11"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.libretv.mobile",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "package": "org.libretv.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png"
+      }
+    },
+    "plugins": [
+      "./plugins/withCleartext",
+      [
+        "./plugins/withBrandSplash",
+        {
+          "image": "./assets/logo.png",
+          "backgroundColor": "#0e0f11"
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": true
+        }
+      ]
+    ]
+  }
+}

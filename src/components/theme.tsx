@@ -74,7 +74,7 @@ export function ThemeToggle() {
 
   return (
     <button
-      className="p-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
+      className="rounded-full p-2.5 text-muted transition-colors hover:bg-chip hover:text-content"
       title={`主题：${label}，点击切换为${nextLabel}`}
       aria-label={`切换主题，当前 ${label}`}
       onClick={() => setTheme(next)}

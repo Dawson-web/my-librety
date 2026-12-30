@@ -60,6 +60,44 @@ const dedupeByKey = (items: QualityProbeTarget[]): QualityProbeTarget[] => {
   return out;
 };
 
+/** 预读的影片数上限：排序只需要覆盖用户最可能看到的前几屏 */
+const PREFETCH_LIMIT = 80;
+
+/**
+ * 为搜索结果排序预读画质：不等卡片进入视口，否则排在后面的高清影片永远没有机会上移。
+ * 与卡片共用同一个限流队列，同一影片不会重复请求；结果合并后再写入，避免列表逐条跳动。
+ */
+export function useQualityPrefetch(items: QualityProbeTarget[], sources: SourceConfig[]) {
+  const requested = useRef(new Set<string>());
+  const collected = useRef<Record<string, QualityEntry>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const pending = requested.current;
+    const flush = () => {
+      timer.current = null;
+      const entries = collected.current;
+      collected.current = {};
+      if (Object.keys(entries).length > 0) useAppStore.getState().setQuality(entries);
+    };
+    for (const target of items.slice(0, PREFETCH_LIMIT)) {
+      const key = qualityKey(target.sourceKey, target.vodId);
+      const source = sources.find((s) => s.key === target.sourceKey);
+      if (!source || pending.has(key) || readQualities([target])[key]) continue;
+      pending.add(key);
+      void getSharedQueue()
+        .push([{ source, id: target.vodId }])
+        .then((results) => {
+          const result = results[key];
+          if (!result || result.error === '探测已取消') return;
+          collected.current[key] = toEntry(result);
+          timer.current ??= setTimeout(flush, 800);
+        })
+        .catch(() => {});
+    }
+  }, [items, sources]);
+}
+
 /**
  * 画质探测控制器。
  *

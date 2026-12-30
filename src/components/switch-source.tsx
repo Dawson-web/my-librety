@@ -6,7 +6,7 @@ import { api } from '@/lib/client-api';
 import type { SourceConfig, SearchResultItem } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { useAppStore, resolveSource } from '@/lib/store';
-import { qualityKey, qualityLabel } from '@/lib/quality';
+import { qualityKey, qualityLabel, qualityTier } from '@/lib/quality';
 import { useToast } from './toast';
 import { Icon } from './icon';
 import { SmartImage } from './smart-image';
@@ -172,10 +172,14 @@ export function SwitchSourceModal({
     const aCurrent = isCurrentCandidate(a, currentSourceKey, currentVodId);
     const bCurrent = isCurrentCandidate(b, currentSourceKey, currentVodId);
     if (aCurrent !== bCurrent) return aCurrent ? -1 : 1;
+    // 不可用的源画质再高也没有意义，先按可用性分开，再比画质，最后比速度
+    if (Boolean(a.ok) !== Boolean(b.ok)) return a.ok ? -1 : 1;
+    const tier = (c: Candidate) => qualityTier(qualities[qualityKey(c.result.sourceKey, c.result.vodId)]?.height);
+    if (tier(a) !== tier(b)) return tier(b) - tier(a);
     const msA = a.ok ? a.ms ?? 99_999 : 99_999;
     const msB = b.ok ? b.ms ?? 99_999 : 99_999;
     return msA - msB;
-  }), [candidates, currentSourceKey, currentVodId]);
+  }), [candidates, currentSourceKey, currentVodId, qualities]);
 
   /**
    * 面板展示的源：优先用户点过的那个；还没点过时先落到「第一个可切换的源」——

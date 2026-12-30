@@ -13,6 +13,7 @@ import {
 import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
+import { isPlaceholderSize, qualityHeight } from '@/lib/quality';
 import { formatTime } from '@/lib/utils';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
@@ -166,8 +167,8 @@ export function PlayerShell({
   };
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
-  const reportQuality = (height: number) => {
-    if (height > 0) propsRef.current.onQuality?.(height);
+  const reportQuality = (width: number, height: number) => {
+    if (width > 0 && height > 0 && !isPlaceholderSize(width, height)) propsRef.current.onQuality?.(qualityHeight(width, height));
   };
 
   // 跨集共享、每次换集重置的播放链路状态
@@ -411,10 +412,7 @@ export function PlayerShell({
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       recoveryRef.current?.markHealthy();
       // master playlist 的档位高度：多码率源在这里就能拿到上限
-      const heights = hls.levels
-        .map((level) => level.height)
-        .filter((h): h is number => typeof h === 'number' && h > 0);
-      if (heights.length > 0) reportQuality(Math.max(...heights));
+      for (const level of hls.levels) reportQuality(level.width, level.height);
       // 进度恢复改由 restoreAndStart 处理：duration 未就绪时不消费标记，挂事件重试
       void restoreAndStart();
     });
@@ -423,8 +421,7 @@ export function PlayerShell({
     // 单码率源在 MANIFEST 阶段拿不到 height（清单尚未解析），这里补一次。
     // 注意 data.level 是档位下标，分辨率在 levelInfo 上
     hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
-      const height = data.levelInfo?.height;
-      if (typeof height === 'number') reportQuality(height);
+      if (data.levelInfo) reportQuality(data.levelInfo.width, data.levelInfo.height);
     });
     // 分片真正进入 MSE buffer 才算媒体恢复：此时视频轨可渲染，错误态可解除
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
@@ -550,7 +547,7 @@ export function PlayerShell({
       playsInline: true,
       airplay: true,
       hotkey: false,
-      theme: '#2563eb',
+      theme: '#1fd68f',
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
       moreVideoAttr: { crossOrigin: 'anonymous', playsInline: true },
       // 上/下集放在播放键右侧：换集是看剧最高频的动作，不该让用户滚回页面下方找按钮
@@ -668,8 +665,7 @@ export function PlayerShell({
      * 各补一次机会，不能只赌单一事件时机。
      */
     const reportVideoHeight = () => {
-      const height = art.video?.videoHeight;
-      if (typeof height === 'number' && height > 0) reportQuality(height);
+      if (art.video) reportQuality(art.video.videoWidth, art.video.videoHeight);
     };
     art.on('video:loadedmetadata', reportVideoHeight);
     art.on('video:canplay', reportVideoHeight);

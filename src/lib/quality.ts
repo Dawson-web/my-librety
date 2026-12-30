@@ -6,6 +6,7 @@
  * 本模块只负责这两个来源产出的高度值如何命名与存放，不负责获取。
  */
 
+import { normalizeTitle } from './cms-parser';
 import type { QualityEntry } from './types';
 
 /** 画质缓存有效期：源站换片源的概率低，30 天内直接复用 */
@@ -68,6 +69,24 @@ export function qualityKey(sourceKey: string, vodId: string): string {
  */
 const TIER_TOLERANCE = 0.15;
 
+/**
+ * 画面尺寸 → 用于定档的高度。
+ * 竖屏短剧（1080×1920）取短边，否则会按 1920 误标成 4K；
+ * 宽银幕影片裁掉了上下黑边（1920×804），按 16:9 折算回 1080，否则会误标成 720P。
+ */
+export function qualityHeight(width: number, height: number): number {
+  if (!width || height >= width) return width || height;
+  return Math.max(height, Math.round((width * 9) / 16));
+}
+
+/**
+ * 非凡等源会给不同片源统一写上 1080x608，与实际画面（多为 1280×720）不符，
+ * 这种声明不能采用，要继续读取分片里的真实尺寸。
+ */
+export function isPlaceholderSize(width: number, height: number): boolean {
+  return width === 1080 && height === 608;
+}
+
 /** 档位表：高度 → 标签 */
 const TIERS: ReadonlyArray<readonly [number, string]> = [
   [2160, '4K'],
@@ -86,13 +105,41 @@ const TIERS: ReadonlyArray<readonly [number, string]> = [
  */
 export function qualityLabel(height?: number): string | undefined {
   if (!height || height <= 0) return undefined;
+  return nearestTier(height)?.[1] ?? `${height}P`;
+}
+
+/** 排序用的档位值：同一档视为相等（1040 与 1080 不分先后），未知为 0 排最后 */
+export function qualityTier(height?: number): number {
+  if (!height || height <= 0) return 0;
+  return nearestTier(height)?.[0] ?? height;
+}
+
+/**
+ * 搜索结果排序：片名完全命中的在前，其余按最高画质从高到低；
+ * 同档保持传入顺序（名称序）。
+ */
+export function rankGroupsByQuality<T extends { name: string; items: { sourceKey: string; vodId: string }[] }>(
+  groups: T[],
+  query: string,
+  qualityMap: Record<string, QualityEntry>
+): T[] {
+  const exact = normalizeTitle(query);
+  const tierOf = (group: T) =>
+    Math.max(0, ...group.items.map((item) => qualityTier(qualityMap[qualityKey(item.sourceKey, item.vodId)]?.height)));
+  return groups
+    .map((group) => ({ group, exact: normalizeTitle(group.name) === exact ? 1 : 0, tier: tierOf(group) }))
+    .sort((a, b) => b.exact - a.exact || b.tier - a.tier)
+    .map(({ group }) => group);
+}
+
+function nearestTier(height: number): readonly [number, string] | undefined {
   let best: readonly [number, string] | undefined;
   for (const tier of TIERS) {
     const [value] = tier;
     if (Math.abs(value - height) > value * TIER_TOLERANCE) continue;
     if (!best || Math.abs(value - height) < Math.abs(best[0] - height)) best = tier;
   }
-  return best ? best[1] : `${height}P`;
+  return best;
 }
 
 /** 缓存条目上限（按「源 + 影片」计）：每部剧 × 每个源一条，需防无上限膨胀 */

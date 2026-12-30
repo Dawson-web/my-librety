@@ -95,7 +95,7 @@ export function parseDetail(
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),
-      desc: str(vod.vod_content),
+      desc: plainText(vod.vod_content),
       typeName: str(vod.type_name),
       year: str(vod.vod_year),
       area: str(vod.vod_area),
@@ -112,6 +112,26 @@ export function parseDetail(
 function str(v: unknown): string | undefined {
   const s = typeof v === 'string' ? v.trim() : '';
   return s || undefined;
+}
+
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: ' ', quot: '"', '#39': "'", '#039': "'", ldquo: '“', rdquo: '”',
+  middot: '·', hellip: '…', mdash: '—', lt: '<', gt: '>',
+};
+
+/** 部分源（如非凡）的简介是 HTML 片段，展示前转为纯文本 */
+function plainText(v: unknown): string | undefined {
+  const s = str(v);
+  if (!s) return undefined;
+  return str(
+    s
+      .replace(/<br\s*\/?>|<\/p>/gi, '\n')
+      .replace(/<\/?[a-z][^>]*>/gi, '')
+      // 先还原 &amp;：部分源会二次转义成 &amp;nbsp;
+      .replace(/&amp;/gi, '&')
+      .replace(/&([a-z]+|#\d+);/gi, (raw, name: string) => HTML_ENTITIES[name.toLowerCase()] ?? raw)
+      .replace(/\n\s*\n/g, '\n')
+  );
 }
 
 /**

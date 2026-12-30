@@ -32,6 +32,8 @@ import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
+import type { VideoDetail } from '@/lib/types';
+import { QualityBadge } from '@/components/quality-badge';
 import {
   clearProgress,
   progressKeyOf,
@@ -119,6 +121,7 @@ function WatchContent() {
   });
 
   const episodes = useMemo(() => detailQuery.data?.episodes ?? [], [detailQuery.data]);
+  const info = detailQuery.data?.videoInfo;
   const videoTitle = titleParam || detailQuery.data?.videoInfo?.title || '未知视频';
 
   // 当前播放地址：优先取剧集列表中的当前集，其次直连 URL 参数
@@ -287,15 +290,18 @@ function WatchContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center gap-1.5 sm:gap-3">
+      <header className="sticky top-0 z-40 bg-page/90 backdrop-blur-md border-b border-line">
+        <div className="page-container h-14 flex items-center gap-1.5 sm:gap-3">
           <BackButton />
           <HomeButton />
           <div className="min-w-0">
             <h1 className="text-sm font-medium text-content truncate">{videoTitle}</h1>
-            <p className="text-xs text-faint">
+            <p className="flex items-center gap-1.5 truncate text-xs text-faint">
+              <QualityBadge entry={store.qualityMap[qualityKey(sourceKey, vodId)]} />
+              <span className="truncate">
               {source.name}
               {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
+              </span>
             </p>
           </div>
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -325,10 +331,10 @@ function WatchContent() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
+      <main className="page-container flex-1 pb-6 sm:pt-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4 lg:gap-6">
           <div>
-            <div ref={playerFrameRef} className="aspect-video bg-black rounded-lg overflow-hidden">
+            <div ref={playerFrameRef} className="-mx-4 aspect-video overflow-hidden bg-black sm:mx-0 sm:rounded-xl">
               {currentUrl ? (
                 <PlayerShell
                   url={currentUrl}
@@ -410,7 +416,7 @@ function WatchContent() {
               <label className="flex items-center gap-1.5 text-xs text-muted ml-auto cursor-pointer">
                 <input
                   type="checkbox"
-                  className="h-3.5 w-3.5 accent-[#2563eb]"
+                  className="h-3.5 w-3.5 accent-[rgb(var(--c-accent))]"
                   checked={store.autoplayNext}
                   onChange={(e) => store.updateSettings({ autoplayNext: e.target.checked })}
                 />
@@ -437,10 +443,16 @@ function WatchContent() {
                 };
               }}
             />
+
+            {info && (
+              <section className="mt-5 hidden lg:block">
+                <WatchInfo title={videoTitle} info={info} />
+              </section>
+            )}
           </div>
 
           {/* 剧集侧栏 */}
-          <aside className="bg-surface-raised rounded-lg p-3 h-fit">
+          <aside className="h-fit rounded-xl bg-surface-raised p-4">
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <h2 className="text-sm font-semibold text-content">
                 剧集列表{episodes.length > 0 && `（${episodes.length}）`}
@@ -468,7 +480,7 @@ function WatchContent() {
                 <EmptyState variant="plain" title={detailQuery.isError ? '获取剧集失败' : '暂无剧集信息'} />
               )
             ) : (
-              <div className="grid grid-cols-6 sm:grid-cols-8 lg:grid-cols-4 gap-1.5 max-h-[65vh] overflow-y-auto scrollbar-thin pr-1">
+              <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 max-h-[65vh] overflow-y-auto scrollbar-thin pr-1">
                 {orderedEpisodes.map((realIndex) => (
                   <EpisodeButton
                     key={realIndex}
@@ -483,6 +495,13 @@ function WatchContent() {
               快捷键：空格 播放/暂停 · ←/→ 快退/快进 5s · ↑/↓ 音量 · F 全屏 · Alt+←/→ 切换集数
             </p>
           </aside>
+
+          {/* 单列布局：选集比简介更常用，排在前面 */}
+          {info && (
+            <section className="lg:hidden">
+              <WatchInfo title={videoTitle} info={info} />
+            </section>
+          )}
         </div>
       </main>
 
@@ -499,6 +518,20 @@ function WatchContent() {
   );
 }
 
+/** 播放器下方的影片信息 */
+function WatchInfo({ title, info }: { title: string; info: VideoDetail['videoInfo'] }) {
+  const tags = [info.year, info.area, info.typeName].filter(Boolean).join(' · ');
+  return (
+    <>
+      <h2 className="text-lg font-bold text-content">{title}</h2>
+      {tags && <p className="mt-1 text-sm text-faint">{tags}</p>}
+      {info.director && <p className="mt-3 text-sm text-muted">导演：{info.director}</p>}
+      {info.actor && <p className="mt-1 line-clamp-2 text-sm text-muted">主演：{info.actor}</p>}
+      {info.desc && <p className="mt-3 max-w-3xl whitespace-pre-line text-sm leading-relaxed text-muted">{info.desc}</p>}
+    </>
+  );
+}
+
 /** 集数按钮：激活时自动滚动进可视区（长剧列表） */
 function EpisodeButton({ index, active, onClick }: { index: number; active: boolean; onClick: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -510,7 +543,7 @@ function EpisodeButton({ index, active, onClick }: { index: number; active: bool
   return (
     <button
       ref={ref}
-      className={cn('btn btn-sm !px-1', active ? 'episode-active' : 'btn-ghost')}
+      className={cn('btn btn-sm min-h-[38px] !px-1', active ? 'episode-active' : 'btn-ghost')}
       onClick={onClick}
     >
       {index + 1}

@@ -227,6 +227,19 @@ describe('probeQuality 降级到分片解析', () => {
     expect(urls()).toContain('https://cdn.test/2024/01/abc/seg0.ts');
   });
 
+  it('master 声明的是占位尺寸 1080x608：改读分片的真实分辨率', async () => {
+    const child = 'https://cdn.test/2024/01/abc/real.m3u8';
+    currentPlaylist = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1080x608\nreal.m3u8\n';
+    mocks.fetchUpstream.mockImplementation((url: string) => {
+      if (url === child) return Promise.resolve(new Response(SINGLE_TS));
+      return Promise.resolve(route(url));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBe(1080);
+    expect(urls()).toContain(child);
+  });
+
   it('fMP4：优先取 init segment（moov 在里面），不去下载媒体分片', async () => {
     currentPlaylist = FMP4;
     mocks.fetchUpstream.mockImplementation((url: string) => Promise.resolve(route(url)));

@@ -6,7 +6,7 @@ import {
 } from './codec-parse';
 import { cmsRequestHeaders, parseDetail, parseDetailPageHtml } from './cms-parser';
 import { fetchUpstream } from './fetch-utils';
-import { inferHeightFromBitrate } from './quality';
+import { inferHeightFromBitrate, isPlaceholderSize, qualityHeight } from './quality';
 import { checkUpstreamAllowed } from './ssrf';
 import type { QualityProbeItem, QualityProbeResult, SourceConfig } from './types';
 
@@ -48,9 +48,9 @@ export const QUALITY_PROBE_TIMEOUT_MS = 12000;
  * 走这条路径意味着 m3u8 已经拿到了，此时源本身是好的；若分片下载慢而耗尽总死线，
  * 会把「已探到但没探出画质」误报成「探测失败」，所以单独限一笔更短的预算。
  */
-const SEGMENT_BUDGET_MS = 4000;
+const SEGMENT_BUDGET_MS = 6000;
 
-/** 从 m3u8 文本解析最高档的短边高度；非 master playlist（无 STREAM-INF）返回 undefined */
+/** 从 m3u8 文本解析最高档的定档高度；非 master playlist（无 STREAM-INF）返回 undefined */
 export function parseBestHeight(text: string): number | undefined {
   if (!text.includes('#EXT-X-STREAM-INF')) return undefined;
   let best: number | undefined;
@@ -60,14 +60,14 @@ export function parseBestHeight(text: string): number | undefined {
     if (line.startsWith('#EXT-X-STREAM-INF')) {
       const bandwidth = parseInt(line.match(/BANDWIDTH=(\d+)/)?.[1] || '0', 10);
       const resolution = line.match(/RESOLUTION=(\d+)x(\d+)/);
-      // 取短边而非第二个数字：档位本就按短边定义（720P = 1280×720 的 720），
-      // 采集站常把宽高写反（如把 1280×720 写成 720x1280），按 height 取会得到 1280 → 标成 2K
-      pending = {
-        bandwidth,
-        height: resolution
-          ? Math.min(parseInt(resolution[1], 10), parseInt(resolution[2], 10))
-          : undefined,
-      };
+      // 不能直接取第二个数字：竖屏片源或宽高写反（720x1280）会得到 1280 → 标成 2K
+      const width = parseInt(resolution?.[1] ?? '0', 10);
+      const height = parseInt(resolution?.[2] ?? '0', 10);
+      if (isPlaceholderSize(width, height)) {
+        pending = undefined;
+        continue;
+      }
+      pending = { bandwidth, height: resolution ? qualityHeight(width, height) : undefined };
       continue;
     }
     if (!line || line.startsWith('#') || !pending) continue;
@@ -241,6 +241,15 @@ async function probeSegmentResolution(
   source: SourceConfig,
   signal: AbortSignal
 ): Promise<number | undefined> {
+  // 走到这里的 master 没有可信的分辨率声明，先进入子播放列表
+  if (text.includes('#EXT-X-STREAM-INF')) {
+    const child = parseMediaPlaylist(text).firstSegment;
+    const childUrl = child && resolveUrl(playlistUrl, child);
+    const buf = childUrl ? await fetchBytesPrefix(childUrl, M3U8_MAX_BYTES, source, signal) : undefined;
+    const media = buf && new TextDecoder().decode(buf);
+    if (!childUrl || !media || media.includes('#EXT-X-STREAM-INF')) return undefined;
+    return probeSegmentResolution(media, childUrl, source, signal);
+  }
   const list = parseMediaPlaylist(text);
   if (!list.firstSegment) return undefined;
 
@@ -250,7 +259,7 @@ async function probeSegmentResolution(
     if (initUrl) {
       const buf = await fetchBytesPrefix(initUrl, INIT_PREFIX_BYTES, source, signal);
       const found = buf ? parseMp4VideoResolution(buf) : undefined;
-      if (found) return found.height;
+      if (found) return qualityHeight(found.width, found.height);
     }
   }
 
@@ -270,8 +279,8 @@ async function probeSegmentResolution(
   }
 
   // 按内容判断容器比按扩展名可靠：不少源的分片没有扩展名
-  if (looksLikeMp4(buf)) return parseMp4VideoResolution(buf)?.height;
-  return parseTsVideoResolution(buf)?.height;
+  const size = looksLikeMp4(buf) ? parseMp4VideoResolution(buf) : parseTsVideoResolution(buf);
+  return size && qualityHeight(size.width, size.height);
 }
 
 /** 取影片的播放地址列表（与 /api/detail 同逻辑：列表接口优先，拿不到再爬详情页） */
@@ -330,7 +339,8 @@ async function probeEpisode(
     // mp4 直链：moov 里有分辨率。未 faststart 的文件 moov 在尾部，前缀拿不到 → 仍未知
     if (!/\.mp4([?#]|$)/i.test(target)) return {};
     const buf = await fetchBytesPrefix(target, SEGMENT_PREFIX_BYTES, source, merged);
-    return { height: buf ? parseMp4VideoResolution(buf)?.height : undefined };
+    const size = buf && parseMp4VideoResolution(buf);
+    return { height: size ? qualityHeight(size.width, size.height) : undefined };
   }
 
   const res = await fetchUpstream(target, {

@@ -113,6 +113,14 @@ describe('parseDetail', () => {
   it('空列表抛错', () => {
     expect(() => parseDetail({ list: [] }, source)).toThrow();
   });
+
+  it('简介中的 HTML 标签与实体转为纯文本', () => {
+    const descOf = (vod_content: string) =>
+      parseDetail({ list: [{ vod_name: 'X', vod_content }] }, source).videoInfo.desc;
+    expect(descOf('<p>第一段&amp;nbsp;&ldquo;引用&rdquo;</p><p>第二段<br/>换行</p>')).toBe('第一段 “引用”\n第二段\n换行');
+    expect(descOf('评分 <6 的影片')).toBe('评分 <6 的影片');
+    expect(descOf('<p></p>')).toBeUndefined();
+  });
 });
 
 describe('parseDetailPageHtml', () => {
